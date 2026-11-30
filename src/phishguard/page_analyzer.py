@@ -359,6 +359,49 @@ def _collect_forms(driver, final_url: str, page_host: str) -> list[FormInfo]:
     return forms
 
 
+def _is_iframe_hidden(frame) -> bool:
+    """Эвристика скрытости iframe.
+
+    Фишинговые страницы прячут iframe через нулевой размер, display:none,
+    visibility:hidden, opacity:0 или вынос за пределы экрана. Проверяем
+    и атрибуты, и inline-style: computed style через JS дороже, а эти
+    признаки покрывают большинство реальных кейсов.
+    """
+    size = frame.size or {}
+    width = size.get("width", 0)
+    height = size.get("height", 0)
+    if width <= 1 or height <= 1:
+        return True
+
+    style = (frame.get_attribute("style") or "").replace(" ", "").lower()
+    if "display:none" in style or "visibility:hidden" in style:
+        return True
+    if "opacity:0" in style:
+        return True
+
+    if frame.get_attribute("hidden") is not None:
+        return True
+    if (frame.get_attribute("aria-hidden") or "").lower() == "true":
+        # aria-hidden сама по себе не прячет визуально, но в сочетании
+        # с малым размером это уже ловится выше; как отдельный сигнал
+        # не используем, чтобы не давать ложных срабатываний.
+        pass
+
+    # Вынос далеко за пределы viewport — распространённый трюк.
+    for prop in ("left:", "top:"):
+        idx = style.find(prop)
+        if idx < 0:
+            continue
+        value = style[idx + len(prop):].split(";", 1)[0]
+        if value.startswith("-") and value.endswith("px"):
+            try:
+                if abs(float(value[:-2])) > 1000:
+                    return True
+            except ValueError:
+                pass
+    return False
+
+
 def _collect_iframes(
     driver, final_url: str, page_host: str
 ) -> list[IframeInfo]:
@@ -366,18 +409,12 @@ def _collect_iframes(
     for frame in driver.find_elements(By.TAG_NAME, "iframe"):
         src_raw = frame.get_attribute("src") or ""
         src_url = urljoin(final_url, src_raw)
-        size = frame.size or {}
+        src_host = urlparse(src_url).hostname or ""
         frames.append(
             IframeInfo(
                 src=src_raw,
-                host_of_src=urlparse(src_url).hostname or "",
-                hidden=(
-                    size.get("width", 0) <= 1
-                    or size.get("height", 0) <= 1
-                    or (frame.get_attribute("style") or "").replace(" ", "")
-                    .lower()
-                    .find("display:none") >= 0
-                ),
+                host_of_src=src_host,
+                hidden=_is_iframe_hidden(frame),
             )
         )
     return frames
@@ -401,9 +438,14 @@ def _score(url: str, features: PageFeatures) -> PageReport:
         if action_host and action_host != final_host.lstrip("www."):
             if form.has_password_field:
                 score += RULES["password_form_external"]
+                hidden_note = ""
+                if form.hidden_fields:
+                    shown = ", ".join(form.hidden_fields[:3])
+                    suffix = "…" if len(form.hidden_fields) > 3 else ""
+                    hidden_note = f"; скрытые поля: {shown}{suffix}"
                 reasons.append(
                     f"форма с паролем отправляет данные на сторонний хост "
-                    f"{form.host_of_action}"
+                    f"{form.host_of_action}{hidden_note}"
                 )
             else:
                 score += RULES["form_action_external"]
