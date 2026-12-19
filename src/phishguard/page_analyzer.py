@@ -91,6 +91,27 @@ def _host_of(url: str) -> str:
     return urlparse(url).hostname or ""
 
 
+def _strip_www(host: str) -> str:
+    host = (host or "").lower().strip(".")
+    return host[4:] if host.startswith("www.") else host
+
+
+def _same_site(host_a: str, host_b: str) -> bool:
+    """Сравнение хостов по регистрируемому домену, а не посимвольно.
+
+    Так login.example.com и www.example.com считаются одним сайтом, но
+    example.com и evil.com — нет. Это уменьшает ложные срабатывания на
+    поддомены и CDN того же владельца.
+    """
+    a = _strip_www(host_a)
+    b = _strip_www(host_b)
+    if not a or not b:
+        return a == b
+    if a == b:
+        return True
+    return registrable_domain(a) == registrable_domain(b)
+
+
 def _visible_fields(inputs) -> tuple[list[str], list[str]]:
     visible, hidden = [], []
     for inp in inputs:
@@ -200,9 +221,10 @@ def _fmt_date(value: str | None) -> str | None:
     if not value:
         return None
     try:
-        return datetime.strptime(value, "%b %d %H:%M:%S %Y %Z").astimezone(
-            timezone.utc
-        ).isoformat()
+        parsed = datetime.strptime(value, "%b %d %H:%M:%S %Y %Z").replace(
+            tzinfo=timezone.utc
+        )
+        return parsed.isoformat()
     except ValueError:
         return value
 
@@ -280,7 +302,8 @@ def _collect_external_hosts(driver, page_host: str) -> list[str]:
         return Array.from(out);
         """
     ) or []
-    return sorted({h.lstrip("www.") for h in hosts if h.lstrip("www.") != page_host})
+    page = _strip_www(page_host)
+    return sorted({_strip_www(h) for h in hosts if _strip_www(h) and _strip_www(h) != page})
 
 
 def _fetch_features(url: str, timeout: int, headless: bool) -> PageFeatures:
@@ -427,15 +450,15 @@ def _score(url: str, features: PageFeatures) -> PageReport:
     page_host = _host_of(url)
     final_host = _host_of(features.final_url or url) or page_host
 
-    if page_host and final_host and page_host.lstrip("www.") != final_host.lstrip("www."):
+    if page_host and final_host and not _same_site(page_host, final_host):
         score += RULES["redirect_host_changed"]
         reasons.append(
-            f"переадресация на другой хост: {page_host} → {final_host}"
+            f"переадресация на другой хост: {_strip_www(page_host)} → {_strip_www(final_host)}"
         )
 
     for form in features.forms:
-        action_host = (form.host_of_action or "").lstrip("www.")
-        if action_host and action_host != final_host.lstrip("www."):
+        action_host = form.host_of_action or ""
+        if action_host and not _same_site(action_host, final_host):
             if form.has_password_field:
                 score += RULES["password_form_external"]
                 hidden_note = ""
@@ -455,8 +478,8 @@ def _score(url: str, features: PageFeatures) -> PageReport:
                 )
 
     for frame in features.iframes:
-        frame_host = (frame.host_of_src or "").lstrip("www.")
-        if frame.hidden and frame_host and frame_host != final_host.lstrip("www."):
+        frame_host = frame.host_of_src or ""
+        if frame.hidden and frame_host and not _same_site(frame_host, final_host):
             score += RULES["hidden_external_iframe"]
             reasons.append(f"скрытый iframe с внешним источником {frame.host_of_src}")
 

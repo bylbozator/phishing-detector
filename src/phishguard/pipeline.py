@@ -9,7 +9,6 @@ from __future__ import annotations
 
 import time
 from dataclasses import dataclass
-from typing import Callable
 
 from . import llm_judge, page_analyzer, synthesizer, url_checker
 from .models import Report, StageResult
@@ -23,19 +22,6 @@ class PipelineConfig:
     timeout: int = 30
 
 
-def _safe(stage: str, fn: Callable[[], StageResult], error: str) -> StageResult:
-    try:
-        return fn()
-    except NotImplementedError:
-        return StageResult(stage=stage, implemented=False, error=error)
-    except Exception as exc:  # noqa: BLE001 - падение одного этапа не роняет всё
-        return StageResult(
-            stage=stage,
-            implemented=True,
-            error=f"{type(exc).__name__}: {exc}",
-        )
-
-
 def run(url: str, config: PipelineConfig | None = None) -> Report:
     config = config or PipelineConfig()
     started = time.perf_counter()
@@ -47,12 +33,15 @@ def run(url: str, config: PipelineConfig | None = None) -> Report:
     page_report = None
     if config.use_page_analyzer:
         try:
-            page_report = page_analyzer.analyze_page(url_report.normalized_url)
+            page_report = page_analyzer.analyze_page(
+                url_report.normalized_url, timeout=config.timeout
+            )
         except NotImplementedError:
             page_report = page_analyzer.stub_report(url_report.normalized_url)
             stages.append(StageResult(stage="page", implemented=False, error=page_report.error))
         except Exception as exc:  # noqa: BLE001
             page_report = page_analyzer.stub_report(url_report.normalized_url)
+            page_report.implemented = True
             page_report.error = f"{type(exc).__name__}: {exc}"
             stages.append(StageResult(stage="page", implemented=True, error=page_report.error))
         else:
@@ -66,7 +55,7 @@ def run(url: str, config: PipelineConfig | None = None) -> Report:
             )
 
     llm_report = None
-    if config.use_llm and page_report is not None:
+    if config.use_llm and page_report is not None and page_report.error is None:
         try:
             llm_report = llm_judge.judge(url_report, page_report.features, config.llm_model)
         except NotImplementedError:
@@ -74,6 +63,7 @@ def run(url: str, config: PipelineConfig | None = None) -> Report:
             stages.append(StageResult(stage="llm", implemented=False, error=llm_report.error))
         except Exception as exc:  # noqa: BLE001
             llm_report = llm_judge.stub_report(url_report.normalized_url, config.llm_model)
+            llm_report.implemented = True
             llm_report.error = f"{type(exc).__name__}: {exc}"
             stages.append(StageResult(stage="llm", implemented=True, error=llm_report.error))
         else:
@@ -86,7 +76,10 @@ def run(url: str, config: PipelineConfig | None = None) -> Report:
                 )
             )
     elif config.use_llm:
-        stages.append(StageResult(stage="llm", implemented=False, error="нет данных от этапа 2"))
+        reason = "нет данных от этапа 2"
+        if page_report is not None and page_report.error:
+            reason = "этап 2 завершился с ошибкой"
+        stages.append(StageResult(stage="llm", implemented=False, error=reason))
 
     report = synthesizer.summarize(
         url_report,
@@ -95,5 +88,6 @@ def run(url: str, config: PipelineConfig | None = None) -> Report:
         extra_stages=stages,
     )
     report.url_report = url_report
-    report.stages[0].details["elapsed_sec"] = round(time.perf_counter() - started, 2)
+    if report.stages:
+        report.stages[-1].details["elapsed_sec"] = round(time.perf_counter() - started, 2)
     return report

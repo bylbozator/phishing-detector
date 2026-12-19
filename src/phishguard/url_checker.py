@@ -64,7 +64,9 @@ def _host(url: str) -> str:
 
 
 def _is_ip(host: str) -> bool:
-    return bool(re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host))
+    if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
+        return False
+    return all(0 <= int(part) <= 255 for part in host.split("."))
 
 
 def registrable_domain(host: str) -> str:
@@ -84,6 +86,9 @@ def check_url(url: str) -> UrlReport:
     normalized = normalize_url(url)
     parts = urlparse(normalized)
     host = _host(normalized)
+    # «apple.com@evil.ru» — пользовательская часть в адресе, реальный
+    # домен при этом evil.ru, поэтому проверяем весь netloc, а не только путь.
+    has_userinfo = "@" in parts.netloc
     report = UrlReport(
         original_url=url,
         normalized_url=normalized,
@@ -91,14 +96,9 @@ def check_url(url: str) -> UrlReport:
         has_ip_host=_is_ip(host),
         is_shortener=_is_shortener(host),
         has_punycode=host.startswith("xn--") or ".xn--" in host,
-        has_suspicious_chars=bool(SUSPICIOUS_CHARS.search(parts.path + "?" + parts.query)),
-        subdomain_depth=max(0, len(host.split(".")) - 2),
-    )
-    # «apple.com@evil.ru» — пользовательская часть в адресе, реальный
-    # домен при этом evil.ru, поэтому проверяем весь netloc, а не только путь.
-    has_userinfo = "@" in parts.netloc
-    report.has_suspicious_chars = has_userinfo or bool(
-        SUSPICIOUS_CHARS.search(parts.path + "?" + parts.query)
+        has_suspicious_chars=has_userinfo
+        or bool(SUSPICIOUS_CHARS.search(parts.path + "?" + parts.query)),
+        subdomain_depth=max(0, len(host.split(".")) - 2) if host else 0,
     )
 
     score = 0.0
@@ -116,8 +116,9 @@ def check_url(url: str) -> UrlReport:
     if report.has_suspicious_chars:
         score += WEIGHTS["has_suspicious_chars"]
         if has_userinfo:
+            shown_host = host or "(пустой)"
             reasons.append(
-                f"в адресе есть «{parts.username}@», реальный домен — {host}"
+                f"в адресе есть «{parts.username}@», реальный домен — {shown_host}"
             )
         else:
             reasons.append("в пути или параметрах есть нетипичные символы (@, кодировки, ..)")

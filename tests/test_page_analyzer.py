@@ -14,7 +14,12 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from phishguard.models import CertInfo, FormInfo, IframeInfo, PageFeatures  # noqa: E402
-from phishguard.page_analyzer import RULES, _score  # noqa: E402
+from phishguard.page_analyzer import (  # noqa: E402
+    RULES,
+    _collect_external_hosts,
+    _fmt_date,
+    _score,
+)
 
 
 def make_features(**kwargs) -> PageFeatures:
@@ -83,6 +88,23 @@ def test_hidden_same_host_iframe_does_not_trigger_rule():
         ],
     )
     report = _score("https://example.com/login", features)
+
+    assert report.score == 0.0
+    assert not any("скрытый iframe" in r for r in report.reasons)
+
+
+def test_hidden_iframe_on_same_registrable_subdomain_is_not_flagged():
+    features = make_features(
+        final_url="https://www.example.com/login",
+        iframes=[
+            IframeInfo(
+                src="https://cdn.example.com/widget",
+                host_of_src="cdn.example.com",
+                hidden=True,
+            )
+        ],
+    )
+    report = _score("https://www.example.com/login", features)
 
     assert report.score == 0.0
     assert not any("скрытый iframe" in r for r in report.reasons)
@@ -184,6 +206,46 @@ def test_form_to_same_host_does_not_trigger_external_rule():
     assert report.score == 0.0
 
 
+def test_form_to_same_registrable_subdomain_is_not_flagged():
+    features = make_features(
+        final_url="https://www.example.com/login",
+        forms=[
+            FormInfo(
+                action="https://accounts.example.com/session",
+                method="post",
+                host_of_action="accounts.example.com",
+                has_password_field=True,
+                visible_fields=["password"],
+            )
+        ],
+        has_login_form=True,
+    )
+    report = _score("https://www.example.com/login", features)
+
+    assert report.score == 0.0
+    assert not any("сторонний хост" in r for r in report.reasons)
+
+
+def test_same_site_host_matching_does_not_strip_letters():
+    # регрессия: lstrip("www.") срезал буквы w из walmart.com
+    features = make_features(
+        final_url="https://walmart.com/login",
+        forms=[
+            FormInfo(
+                action="https://walmart.com/signin",
+                method="post",
+                host_of_action="walmart.com",
+                has_password_field=True,
+            )
+        ],
+        has_login_form=True,
+    )
+    report = _score("https://walmart.com/login", features)
+
+    assert report.score == 0.0
+    assert not any("сторонний хост" in r for r in report.reasons)
+
+
 # --- редирект ---
 
 
@@ -200,6 +262,14 @@ def test_redirect_same_host_ignores_www():
     report = _score("https://example.com/login", features)
 
     assert report.score == 0.0
+
+
+def test_redirect_same_registrable_domain_is_not_flagged():
+    features = make_features(final_url="https://login.example.com/callback")
+    report = _score("https://www.example.com/login", features)
+
+    assert report.score == 0.0
+    assert not any("переадресация" in r for r in report.reasons)
 
 
 # --- сертификат ---
@@ -238,6 +308,11 @@ def test_cert_expiring_in_15_days_is_not_flagged():
     )
 
     assert report.score == 0.0
+
+
+def test_fmt_date_keeps_gmt_as_utc():
+    # регрессия: naive datetime трактовался как локальное время
+    assert _fmt_date("Jan 05 10:00:00 2025 GMT") == "2025-01-05T10:00:00+00:00"
 
 
 # --- бренд ---
@@ -296,3 +371,26 @@ def test_score_is_capped_at_100():
     report = _score("https://example.com/login", features)
 
     assert report.score == 100.0
+
+
+class _FakeDriver:
+    def __init__(self, hosts):
+        self._hosts = hosts
+
+    def execute_script(self, script):
+        return self._hosts
+
+
+def test_collect_external_hosts_strips_www_without_mangling_names():
+    # регрессия: lstrip("www.") удалял символы w из walmart.com
+    driver = _FakeDriver(
+        ["www.example.com", "cdn.example.com", "login.example.com", "walmart.com"]
+    )
+
+    hosts = _collect_external_hosts(driver, "www.example.com")
+
+    assert "example.com" not in hosts
+    assert "cdn.example.com" in hosts
+    assert "login.example.com" in hosts
+    assert "walmart.com" in hosts
+    assert "almart.com" not in hosts
