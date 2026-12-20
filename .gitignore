@@ -29,6 +29,7 @@ debug_*.html
 # Результаты
 report.json
 results/
+docs/llm-smoke*.json
 
 # Секреты
 .env
