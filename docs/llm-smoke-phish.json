@@ -1,0 +1,39 @@
+{
+  "generated_at": "2026-12-20T17:28:29.524990+00:00",
+  "python": "3.13.2",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "ollama_host": "http://127.0.0.1:11434",
+  "model": "qwen2.5:3b-instruct",
+  "checks": [
+    {
+      "url": "http://127.0.0.1:8077/03_phish_credentials.html",
+      "ok": true,
+      "elapsed_sec": 29.33,
+      "final_score": 65.0,
+      "risk": "high",
+      "page_ok": true,
+      "page_error": null,
+      "llm": {
+        "model": "qwen2.5:3b-instruct",
+        "verdict": "phishing",
+        "score": 95.0,
+        "error": null,
+        "reasons": [
+          "форма пароля отправляется на сторонний домен collector.example.net",
+          "страница просит данные карты и пароль, хотя выглядит как обычный информационный сайт",
+          "сертификат не проверяется: нужен домен, а не IP"
+        ],
+        "raw_response": "{\"verdict\": \"phishing\", \"score\": 95, \"reasons\": [\"форма пароля отправляется на сторонний домен collector.example.net\", \"страница просит данные карты и пароль, хотя выглядит как обычный информационный сайт\", \"сертификат не проверяется: нужен домен, а не IP\"]}"
+      },
+      "llm_stage": {
+        "implemented": true,
+        "score": 95.0,
+        "error": null,
+        "details": {
+          "model": "qwen2.5:3b-instruct",
+          "verdict": "phishing"
+        }
+      }
+    }
+  ]
+}

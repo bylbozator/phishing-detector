@@ -1,0 +1,37 @@
+{
+  "generated_at": "2026-12-20T17:28:40.060857+00:00",
+  "python": "3.13.2",
+  "platform": "Windows-11-10.0.26300-SP0",
+  "ollama_host": "http://127.0.0.1:11434",
+  "model": "qwen2.5:3b-instruct",
+  "checks": [
+    {
+      "url": "http://127.0.0.1:8077/01_benign_login.html",
+      "ok": true,
+      "elapsed_sec": 9.92,
+      "final_score": 48.85,
+      "risk": "high",
+      "page_ok": true,
+      "page_error": null,
+      "llm": {
+        "model": "qwen2.5:3b-instruct",
+        "verdict": "insufficient_data",
+        "score": 0.0,
+        "error": "недостаточно данных для оценки",
+        "reasons": [
+          "нет формы входа или оплаты, недостаточно данных для оценки"
+        ],
+        "raw_response": "{\"verdict\": \"insufficient_data\", \"score\": 0, \"reasons\": [\"нет формы входа или оплаты, недостаточно данных для оценки\"]}"
+      },
+      "llm_stage": {
+        "implemented": true,
+        "score": 0.0,
+        "error": null,
+        "details": {
+          "model": "qwen2.5:3b-instruct",
+          "verdict": "insufficient_data"
+        }
+      }
+    }
+  ]
+}
