@@ -14,7 +14,7 @@ import pytest
 sys.path.insert(0, str(Path(__file__).parent.parent / "src"))
 
 from phishguard import pipeline, synthesizer, url_checker  # noqa: E402
-from phishguard.models import PageFeatures, risk_level  # noqa: E402
+from phishguard.models import PageFeatures, PageReport, StageResult, risk_level  # noqa: E402
 
 
 @pytest.mark.parametrize(
@@ -62,6 +62,17 @@ def test_ip_url_is_not_prefixed_with_www():
     assert "www" not in report.normalized_url
 
 
+def test_invalid_ipv4_is_not_flagged_as_ip_host():
+    report = url_checker.check_url("999.999.999.999/login")
+    assert report.has_ip_host is False
+
+
+def test_userinfo_url_reason_handles_empty_host():
+    report = url_checker.check_url("http://user@/path")
+    assert report.has_suspicious_chars is True
+    assert any("реальный домен" in r for r in report.reasons)
+
+
 def test_score_is_capped_at_100():
     report = url_checker.check_url("http://xn--sberbank-80ak6aa92e.a.bit.ly/login?a=1&b=2")
     assert 0.0 <= report.score <= 100.0
@@ -100,7 +111,9 @@ def test_pipeline_survives_unimplemented_module(monkeypatch):
     monkeypatch.setattr(
         pipeline.page_analyzer,
         "analyze_page",
-        lambda url: (_ for _ in ()).throw(NotImplementedError("в разработке")),
+        lambda url, timeout=25, headless=True: (_ for _ in ()).throw(
+            NotImplementedError("в разработке")
+        ),
     )
     report = pipeline.run(
         "https://www.python.org/", pipeline.PipelineConfig(use_llm=False)
@@ -112,7 +125,7 @@ def test_pipeline_survives_unimplemented_module(monkeypatch):
 
 
 def test_pipeline_survives_broken_module(monkeypatch):
-    def boom(url):
+    def boom(url, timeout=25, headless=True):
         raise RuntimeError("браузер не запустился")
 
     monkeypatch.setattr(pipeline.page_analyzer, "analyze_page", boom)
@@ -140,3 +153,51 @@ def test_render_outputs_verdict():
     assert "Итоговый риск" in text
     assert "Рекомендация" in text
     assert "[URL]" in text
+
+
+def test_pipeline_passes_timeout_to_page_analyzer(monkeypatch):
+    seen = {}
+
+    def fake_analyze(url, timeout=25, headless=True):
+        seen["url"] = url
+        seen["timeout"] = timeout
+        return PageReport(url=url, features=PageFeatures(final_url=url), implemented=True)
+
+    monkeypatch.setattr(pipeline.page_analyzer, "analyze_page", fake_analyze)
+    report = pipeline.run(
+        "https://example.com",
+        pipeline.PipelineConfig(use_llm=False, timeout=7),
+    )
+
+    assert seen["timeout"] == 7
+    assert report.stages[-1].details["elapsed_sec"] >= 0
+
+
+def test_broken_page_stage_does_not_dilute_score(monkeypatch):
+    def boom(url, timeout=25, headless=True):
+        raise RuntimeError("браузер не запустился")
+
+    monkeypatch.setattr(pipeline.page_analyzer, "analyze_page", boom)
+    report = pipeline.run(
+        "http://bit.ly/sberbank-login",
+        pipeline.PipelineConfig(use_llm=False),
+    )
+
+    # Ошибка этапа 2 не должна занижать итог: считаем только рабочие этапы.
+    url_only = pipeline.run("http://bit.ly/sberbank-login", offline_config())
+    assert report.final_score == url_only.final_score
+    stages = {s.stage: s for s in report.stages}
+    assert stages["page"].implemented is True
+    assert stages["page"].error
+
+
+def test_render_marks_error_as_error_not_skip():
+    report = pipeline.run("https://www.python.org/", offline_config())
+    report.stages.insert(
+        1,
+        StageResult(stage="page", implemented=True, score=0.0, error="RuntimeError: boom"),
+    )
+    text = synthesizer.render(report)
+
+    assert "ошибка (RuntimeError: boom)" in text
+    assert "пропущен (RuntimeError: boom)" not in text

@@ -33,7 +33,7 @@ def combine(
     page_report: PageReport | None,
     llm_report: LlmReport | None,
 ) -> float:
-    """Итоговый балл 0..100. Незапущенные этапы в сумму не входят,
+    """Итоговый балл 0..100. Незапущенные и упавшие этапы в сумму не входят,
     их вес перераспределяется между работающими."""
     parts: list[tuple[float, float]] = []
     if url_report is not None:
@@ -81,8 +81,10 @@ def render(report: Report) -> str:
         "=" * 68,
     ]
     for stage in report.stages:
-        if stage.error:
+        if stage.error and not stage.implemented:
             state = f"пропущен ({stage.error})"
+        elif stage.error:
+            state = f"ошибка ({stage.error})"
         elif not stage.implemented:
             state = "пропущен (не реализован)"
         else:

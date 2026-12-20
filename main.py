@@ -30,13 +30,20 @@ def main() -> int:
     parser.add_argument(
         "--model", default=llm_judge.DEFAULT_MODEL, help="локальная модель Ollama"
     )
+    parser.add_argument(
+        "--timeout",
+        type=int,
+        default=30,
+        help="таймаут загрузки страницы, секунд (по умолчанию 30)",
+    )
     parser.add_argument("--json", action="store_true", help="вывести отчёт в JSON")
     args = parser.parse_args()
 
     config = pipeline.PipelineConfig(
         use_page_analyzer=not args.no_page,
-        use_llm=not args.no_llm,
+        use_llm=not args.no_llm and not args.no_page,
         llm_model=args.model,
+        timeout=args.timeout,
     )
     report = pipeline.run(args.url, config)
 
