@@ -38,7 +38,11 @@ def combine(
     parts: list[tuple[float, float]] = []
     if url_report is not None:
         parts.append((url_report.score, WEIGHTS["url"]))
-    if page_report is not None and page_report.implemented:
+    if (
+        page_report is not None
+        and page_report.implemented
+        and page_report.error is None
+    ):
         parts.append((page_report.score, WEIGHTS["page"]))
     if llm_report is not None and llm_report.implemented and llm_report.error is None:
         parts.append((llm_report.score, WEIGHTS["llm"]))
@@ -55,7 +59,11 @@ def collect_reasons(
 ) -> list[str]:
     reasons: list[str] = []
     reasons += [f"[URL] {r}" for r in url_report.reasons]
-    if page_report is not None and page_report.implemented:
+    if (
+        page_report is not None
+        and page_report.implemented
+        and page_report.error is None
+    ):
         reasons += [f"[структура] {r}" for r in page_report.reasons]
     if llm_report is not None and llm_report.implemented and llm_report.error is None:
         reasons += [f"[LLM] {r}" for r in llm_report.reasons]
