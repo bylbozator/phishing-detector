@@ -9,8 +9,11 @@
 
 from __future__ import annotations
 
+import ipaddress
 import re
 from urllib.parse import urlparse, urlunparse
+
+import tldextract
 
 from .models import STAGE_URL, StageResult, UrlReport, risk_level
 
@@ -20,7 +23,11 @@ SHORTENERS = {
     "u.to", "rb.gy", "shorte.st", "tiny.cc",
 }
 
-SUSPICIOUS_CHARS = re.compile(r"@|\\|\.\.|&#|%2[0-9a-fA-F]%")
+SUSPICIOUS_CHARS = re.compile(
+    r"@|\\|\.\.|&#|%(?:2f|5c|2e|40)",
+    re.IGNORECASE,
+)
+
 BRANDS = [
     "sberbank", "сбербанк", "tinkoff", "тинкофф", "alfabank", "альфа-банк",
     "vtb", "втб", "yandex", "яндекс", "gosuslugi", "госуслуги",
@@ -64,9 +71,15 @@ def _host(url: str) -> str:
 
 
 def _is_ip(host: str) -> bool:
-    if not re.fullmatch(r"\d{1,3}(?:\.\d{1,3}){3}", host):
+    """Проверяет, является ли хост корректным IPv4- или IPv6-адресом."""
+    if not host:
         return False
-    return all(0 <= int(part) <= 255 for part in host.split("."))
+
+    try:
+        ipaddress.ip_address(host)
+        return True
+    except ValueError:
+        return False
 
 
 def registrable_domain(host: str) -> str:
@@ -83,8 +96,16 @@ def _is_shortener(host: str) -> bool:
 
 
 def check_url(url: str) -> UrlReport:
-    normalized = normalize_url(url)
-    parts = urlparse(normalized)
+    try:
+        normalized = normalize_url(url)
+        parts = urlparse(normalized)
+    except ValueError:
+        return UrlReport(
+            original_url=url,
+            normalized_url=url.strip(),
+            registrable_domain="",
+            reasons=["Некорректный формат URL"],
+        )
     host = _host(normalized)
     # «apple.com@evil.ru» — пользовательская часть в адресе, реальный
     # домен при этом evil.ru, поэтому проверяем весь netloc, а не только путь.
