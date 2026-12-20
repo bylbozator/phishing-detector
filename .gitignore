@@ -30,6 +30,8 @@ debug_*.html
 report.json
 results/
 docs/llm-smoke*.json
+!docs/llm-smoke-phish.json
+!docs/llm-smoke-benign.json
 
 # Секреты
 .env
