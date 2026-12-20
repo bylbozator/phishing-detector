@@ -43,7 +43,7 @@ API не используются: подозрительный HTML с чужи
 | Этап | Модуль | Что делает | Исполнитель |
 |------|--------|-----------|-------------|
 | 1 | `url_checker.py` | быстрый фильтр URL: IP вместо домена, сокращатели, punycode, имитация брендов, глубина поддоменов | модуль №1 |
-| 2 | `page_analyzer.py` | Selenium/Playwright: DOM, формы, `action`, iframe, сертификат, балл риска по правилам | модуль №2 |
+| 2 | `page_analyzer.py` | Selenium (headless Chrome): DOM, формы, `action`, iframe, сертификат, балл риска по правилам | модуль №2 |
 | 3 | `llm_judge.py` | локальная LLM получает компактные признаки и отвечает «фишинг или нет» | модуль №3 |
 | 4 | `synthesizer.py` | сводит баллы этапов в один вердикт и текст для пользователя | модуль №4 |
 
@@ -156,11 +156,11 @@ main.py                      точка входа, CLI
 src/phishguard/
     models.py                контракт данных, общий для всех
     url_checker.py           этап 1
-    page_analyzer.py         этап 2 (заглушка)
-    llm_judge.py             этап 3 (заглушка)
+    page_analyzer.py         этап 2: Selenium, DOM/формы/iframe/сертификат
+    llm_judge.py             этап 3: Ollama, промпт, JSON-вердикт
     synthesizer.py           этап 4
     pipeline.py              сборка этапов
-tests/test_pipeline.py       тесты
+tests/                       pytest-тесты (url/page/llm/synthesizer/pipeline)
 docs/prompt.md               промпт для LLM
 docs/roles.md                распределение задач
 ```
